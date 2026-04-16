@@ -1,0 +1,72 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      API_KEY_FILE: /run/secrets/api_key
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - api_key
+      - postgres_password
+    ports:
+      - "8000:8000"
+    command: ["uvicorn", "src.composition.api_main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+  consumer:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      API_KEY_FILE: /run/secrets/api_key
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - api_key
+      - postgres_password
+    command: ["python", "-m", "src.composition.consumer_main"]
+
+volumes:
+  postgres_data:
+
+secrets:
+  api_key:
+    file: ./secrets/api_key.txt
+  postgres_password:
+    file: ./secrets/postgres_password.txt
